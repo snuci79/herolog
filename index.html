@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Pathfinder Campaign</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:    #0d1424; --panel: #162040; --card:  #1c2a54; --border:#2d4a7a;
+    --gold:  #d4a843; --gold-l:#f0c864;
+    --red:   #c0392b; --red-l: #e74c3c;
+    --green: #27ae60; --blue:  #2980b9; --blue-l:#3498db;
+    --text:  #e2e8f0; --dim:   #8aa3bf; --r: 8px;
+  }
+  html,body { height:100%; background:var(--bg); color:var(--text);
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif; font-size:15px;
+    line-height:1.5; -webkit-tap-highlight-color:transparent; overscroll-behavior:none; }
+
+  /* ── VIEWS ─────────────────────────────── */
+  .view { display:none; flex-direction:column; height:100vh; overflow:hidden; }
+  .view.active { display:flex; }
+  .scrollable { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:14px; }
+
+  /* ── APP HEADER ─────────────────────────── */
+  .app-header { background:var(--panel); border-bottom:2px solid var(--border); padding:12px 16px;
+    display:flex; align-items:center; gap:10px; flex-shrink:0; }
+  .app-header h1 { flex:1; font-size:18px; color:var(--gold); }
+  .btn-icon { background:transparent; border:1px solid var(--border); color:var(--dim);
+    width:36px; height:36px; border-radius:var(--r); cursor:pointer; font-size:18px;
+    display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .btn-icon:active { background:var(--card); }
+
+  /* ── ROSTER ─────────────────────────────── */
+  .roster-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr));
+    gap:14px; margin-bottom:16px; }
+  .player-card { background:var(--card); border:1px solid var(--border); border-radius:12px;
+    overflow:hidden; display:flex; flex-direction:column; }
+  .player-card-top  { height:6px; flex-shrink:0; }
+  .player-card-body { padding:14px; flex:1; display:flex; flex-direction:column; }
+  .player-name      { font-size:18px; font-weight:700; margin-bottom:4px; }
+  .player-char-name { font-size:14px; color:var(--gold); margin-bottom:2px; }
+  .player-char-sub  { font-size:12px; color:var(--dim); margin-bottom:10px; }
+  .player-hp-bar  { height:6px; background:var(--panel); border-radius:3px; overflow:hidden; margin-bottom:4px; }
+  .player-hp-fill { height:100%; border-radius:3px; transition:width .3s; }
+  .player-hp-txt  { font-size:11px; color:var(--dim); margin-bottom:12px; }
+  .player-footer  { display:flex; gap:8px; margin-top:auto; }
+  .btn-open   { flex:1; padding:10px; background:var(--gold); color:#000; border:none;
+    border-radius:var(--r); font-size:14px; font-weight:600; cursor:pointer; }
+  .btn-open:active { background:var(--gold-l); }
+  .btn-import { flex:1; padding:10px; background:transparent; color:var(--dim);
+    border:1px dashed var(--border); border-radius:var(--r); font-size:13px; cursor:pointer; }
+  .btn-edit   { padding:10px 12px; background:var(--panel); color:var(--dim);
+    border:1px solid var(--border); border-radius:var(--r); font-size:16px; cursor:pointer; }
+  .no-char    { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:16px 0 12px; color:var(--dim); font-size:13px; text-align:center; gap:6px; }
+  .btn-add-player { display:flex; align-items:center; justify-content:center; gap:8px; width:100%;
+    padding:14px; background:transparent; border:2px dashed var(--border); border-radius:12px;
+    color:var(--dim); font-size:15px; cursor:pointer; transition:border-color .2s,color .2s; }
+  .btn-add-player:hover { border-color:var(--gold); color:var(--gold); }
+
+  /* ── CHAR SHEET SHELL ───────────────────── */
+  .char-header { background:var(--panel); border-bottom:2px solid var(--border); padding:10px 14px;
+    display:flex; align-items:center; gap:10px; flex-shrink:0; }
+  #char-img { width:46px; height:46px; border-radius:50%; border:2px solid var(--gold);
+    object-fit:cover; background:var(--card); flex-shrink:0; }
+  .char-info { flex:1; min-width:0; }
+  .char-info h1 { font-size:16px; color:var(--gold); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .char-info p  { font-size:11px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .player-badge { font-size:11px; padding:2px 8px; border-radius:12px; color:#000; font-weight:600; flex-shrink:0; }
+  .tab-bar { background:var(--panel); border-bottom:1px solid var(--border);
+    display:flex; overflow-x:auto; scrollbar-width:none; flex-shrink:0; -webkit-overflow-scrolling:touch; }
+  .tab-bar::-webkit-scrollbar { display:none; }
+  .tab-btn { background:transparent; border:none; border-bottom:3px solid transparent;
+    color:var(--dim); padding:10px 15px; cursor:pointer; white-space:nowrap;
+    font-size:13px; font-weight:500; flex-shrink:0; }
+  .tab-btn.active { color:var(--gold); border-bottom-color:var(--gold); }
+  #tab-content { flex:1; overflow-y:auto; padding:14px; -webkit-overflow-scrolling:touch; }
+
+  /* ── SHARED COMPONENTS ──────────────────── */
+  .section-title { font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--gold);
+    border-bottom:1px solid var(--border); padding-bottom:4px; margin:16px 0 8px; }
+  .section-title:first-child { margin-top:0; }
+  .card   { background:var(--card); border:1px solid var(--border); border-radius:var(--r); padding:12px; margin-bottom:8px; }
+  .notice { background:rgba(212,168,67,.08); border:1px solid rgba(212,168,67,.25); border-radius:var(--r);
+    padding:9px 12px; font-size:12px; color:var(--dim); margin-bottom:10px; }
+
+  /* stat grid */
+  .stat-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin-bottom:12px; }
+  .stat-box  { background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+    padding:8px 6px; text-align:center; cursor:pointer; position:relative; }
+  .stat-box.modified { border-color:var(--gold); }
+  .stat-label { font-size:9px; text-transform:uppercase; letter-spacing:.5px; color:var(--dim); }
+  .stat-value { font-size:20px; font-weight:700; color:var(--gold); line-height:1.2; }
+  .mod-badge  { font-size:10px; color:var(--gold-l); vertical-align:super; margin-left:2px; }
+  .stat-break { display:none; margin-top:6px; border-top:1px solid var(--border); padding-top:6px;
+    text-align:left; }
+  .stat-break.open { display:block; }
+  .bd-row { display:flex; justify-content:space-between; font-size:11px; color:var(--dim); padding:1px 0; }
+  .bd-row span:last-child { color:var(--text); font-weight:600; }
+  .bd-toggle { font-size:10px; color:var(--gold); margin-top:4px; }
+
+  /* saves */
+  .saves-row { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin-bottom:12px; }
+  .save-box  { background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+    padding:8px; text-align:center; cursor:pointer; }
+  .save-box.modified { border-color:var(--gold); }
+  .save-val      { font-size:22px; font-weight:700; line-height:1.2; }
+  .save-val.fort { color:#e74c3c; } .save-val.ref { color:#f39c12; } .save-val.will { color:#9b59b6; }
+  .save-name { font-size:10px; color:var(--dim); text-transform:uppercase; }
+
+  /* attr */
+  .attr-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
+  .attr-box  { background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+    padding:12px 8px; text-align:center; }
+  .attr-abbr  { font-size:10px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); }
+  .attr-mod   { font-size:30px; font-weight:700; color:var(--gold); line-height:1.1; }
+  .attr-score { font-size:12px; color:var(--dim); }
+
+  /* HP */
+  .hp-tracker { background:var(--card); border:1px solid var(--border); border-radius:var(--r); padding:12px; margin-bottom:12px; }
+  .hp-header  { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .hp-label   { font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); }
+  .hp-display { display:flex; align-items:center; gap:8px; justify-content:center; margin-bottom:8px; }
+  .hp-btn  { background:var(--panel); border:1px solid var(--border); color:var(--text);
+    width:42px; height:42px; border-radius:var(--r); font-size:22px; cursor:pointer; flex-shrink:0; }
+  .hp-input{ background:transparent; border:none; border-bottom:2px solid var(--gold); color:var(--gold);
+    font-size:36px; font-weight:700; width:80px; text-align:center; outline:none; }
+  .hp-max  { font-size:20px; color:var(--dim); }
+  .hp-bar  { height:8px; background:var(--panel); border-radius:4px; overflow:hidden; }
+  .hp-bar-fill { height:100%; border-radius:4px; transition:width .3s,background .3s; }
+  .hp-actions { display:flex; gap:5px; margin-top:8px; }
+  .hp-quick{ background:var(--panel); border:1px solid var(--border); color:var(--text);
+    padding:7px 8px; border-radius:var(--r); font-size:13px; cursor:pointer; flex:1; text-align:center; }
+
+  /* tracker dots */
+  .tracker       { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  .tracker-label { font-size:12px; color:var(--dim); min-width:110px; flex-shrink:0; }
+  .tracker-dots  { display:flex; gap:5px; flex-wrap:wrap; flex:1; }
+  .tracker-dot   { width:22px; height:22px; border-radius:50%; border:2px solid var(--gold);
+    cursor:pointer; background:transparent; transition:background .15s; flex-shrink:0; }
+  .tracker-dot.on{ background:var(--gold); }
+  .tracker-count { font-size:14px; font-weight:600; color:var(--gold); min-width:36px; text-align:right; }
+
+  /* temp bonus */
+  .temp-bonus { background:rgba(212,168,67,.08); border:1px solid rgba(212,168,67,.25);
+    border-radius:var(--r); padding:7px 10px; margin-bottom:6px; display:flex; align-items:center; gap:8px; font-size:13px; }
+  .tb-name{ flex:1; } .tb-val{ font-weight:700; color:var(--gold); white-space:nowrap; }
+  .tb-del { background:transparent; border:none; color:var(--red-l); cursor:pointer; font-size:18px; line-height:1; padding:0; }
+  .btn-dashed { background:transparent; border:1px dashed var(--gold); color:var(--gold);
+    padding:9px 16px; border-radius:var(--r); cursor:pointer; font-size:13px; width:100%; margin-top:6px; }
+
+  /* ── TOGGLE CARDS ────────────────────────── */
+  .toggle-grid { display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+  .toggle-card { background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+    padding:10px 12px; display:flex; align-items:center; gap:10px; transition:border-color .15s; }
+  .toggle-card.active { border-color:var(--gold); background:rgba(212,168,67,.08); }
+  .toggle-icon  { font-size:22px; flex-shrink:0; width:28px; text-align:center; }
+  .toggle-info  { flex:1; min-width:0; }
+  .toggle-label { font-size:14px; font-weight:600; }
+  .toggle-desc  { font-size:11px; color:var(--dim); margin-top:1px; }
+  .toggle-btn   { background:var(--panel); border:1px solid var(--border); color:var(--dim);
+    padding:6px 14px; border-radius:20px; font-size:13px; font-weight:600; cursor:pointer;
+    flex-shrink:0; transition:background .15s, color .15s, border-color .15s; }
+  .toggle-btn.on { background:var(--gold); border-color:var(--gold); color:#000; }
+
+  /* CE amount stepper */
+  .ce-stepper { display:flex; align-items:center; gap:6px; flex-shrink:0; }
+  .ce-step-btn { background:var(--panel); border:1px solid var(--border); color:var(--text);
+    width:28px; height:28px; border-radius:50%; font-size:16px; cursor:pointer; line-height:1;
+    display:flex; align-items:center; justify-content:center; }
+  .ce-val { font-size:15px; font-weight:700; color:var(--gold); min-width:20px; text-align:center; }
+
+  /* combat stats */
+  .atk-modified { color:var(--gold-l) !important; }
+  .atk-mod-row  { font-size:11px; color:var(--gold); margin-top:3px; }
+
+  /* skills */
+  .skill-item { background:var(--card); border:1px solid transparent; border-left:3px solid transparent;
+    border-radius:var(--r); padding:8px 10px; margin-bottom:4px; cursor:pointer; }
+  .skill-item.trained { border-left-color:var(--gold); }
+  .skill-row  { display:flex; align-items:center; gap:8px; }
+  .skill-lbl  { flex:1; font-size:14px; }
+  .skill-badge{ font-size:10px; color:var(--dim); }
+  .skill-val  { font-size:16px; font-weight:700; min-width:34px; text-align:right; }
+  .skill-val.pos { color:var(--green); } .skill-val.neg { color:var(--red-l); }
+  .skill-desc { display:none; margin-top:7px; font-size:12px; color:var(--dim); line-height:1.6;
+    white-space:pre-wrap; border-top:1px solid var(--border); padding-top:7px; }
+  .skill-desc.open { display:block; }
+
+  /* attacks */
+  .atk-table  { width:100%; border-collapse:collapse; }
+  .atk-table th { font-size:10px; text-transform:uppercase; letter-spacing:.5px; color:var(--dim);
+    text-align:left; padding:4px 8px; border-bottom:1px solid var(--border); }
+  .atk-table td { padding:8px; font-size:13px; border-bottom:1px solid rgba(45,74,122,.3); }
+  .atk-table tr:last-child td { border-bottom:none; }
+
+  /* spells */
+  .spell-level-bar   { background:var(--panel); border:1px solid var(--border); border-radius:var(--r);
+    padding:8px 12px; margin:10px 0 5px; display:flex; align-items:center; gap:8px; }
+  .spell-level-title { font-weight:700; color:var(--gold); flex:1; font-size:14px; }
+  .spell-slots       { display:flex; gap:4px; }
+  .spell-slot        { width:18px; height:18px; border-radius:50%; border:2px solid var(--blue);
+    background:transparent; cursor:pointer; transition:background .15s; flex-shrink:0; }
+  .spell-slot.used   { background:var(--blue); }
+  .spell-card { background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+    padding:10px 12px; margin-bottom:5px; }
+  .spell-head { display:flex; align-items:center; gap:7px; cursor:pointer; }
+  .spell-mark { width:24px; height:24px; border-radius:50%; border:2px solid var(--blue);
+    background:transparent; cursor:pointer; flex-shrink:0; display:flex; align-items:center;
+    justify-content:center; font-size:13px; transition:background .15s; }
+  .spell-mark.used { background:var(--blue); color:#fff; }
+  .spell-ntxt { flex:1; font-weight:600; font-size:14px; }
+  .spell-dc   { font-size:11px; color:var(--dim); white-space:nowrap; }
+  .spell-body { display:none; margin-top:8px; font-size:13px; }
+  .spell-body.open { display:block; }
+  .spell-tags { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px; }
+  .spell-tag  { background:var(--panel); border:1px solid var(--border); border-radius:4px;
+    padding:1px 7px; font-size:11px; color:var(--dim); }
+  .spell-rows { font-size:12px; display:flex; flex-direction:column; gap:2px; margin-bottom:6px; }
+
+  /* expand cards (feats / gear / specials) */
+  .exp-card  { background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+    padding:10px 12px; margin-bottom:5px; }
+  .exp-head  { display:flex; align-items:center; gap:7px; cursor:pointer; user-select:none; }
+  .exp-title { flex:1; font-weight:600; font-size:14px; }
+  .exp-badge { font-size:10px; background:var(--panel); border:1px solid var(--border); border-radius:12px;
+    padding:1px 8px; color:var(--dim); white-space:nowrap; flex-shrink:0; }
+  .exp-body  { display:none; margin-top:8px; font-size:13px; color:var(--dim); line-height:1.6;
+    white-space:pre-wrap; border-top:1px solid var(--border); padding-top:8px; }
+  .exp-body.open { display:block; }
+
+  /* AoN */
+  .aon { display:inline-flex; align-items:center; font-size:10px;
+    background:rgba(41,128,185,.15); border:1px solid rgba(41,128,185,.35); color:var(--blue-l);
+    padding:1px 6px; border-radius:4px; text-decoration:none; white-space:nowrap; flex-shrink:0; }
+  .aon:hover { background:rgba(41,128,185,.28); }
+
+  /* chevron */
+  .chev { color:var(--dim); font-size:11px; flex-shrink:0; transition:transform .2s; }
+  .chev.open { transform:rotate(180deg); }
+
+  /* modals */
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.78); display:flex;
+    align-items:flex-end; justify-content:center; z-index:200; padding:0; }
+  .modal   { background:var(--panel); border:1px solid var(--border); border-radius:16px 16px 0 0;
+    padding:22px 18px 34px; width:100%; max-width:520px; max-height:92vh; overflow-y:auto; }
+  .modal h3 { color:var(--gold); margin-bottom:16px; font-size:17px; }
+  .modal-actions { display:flex; gap:8px; margin-top:16px; }
+  .fg { margin-bottom:12px; }
+  .fg label { display:block; font-size:11px; color:var(--dim); margin-bottom:4px;
+    text-transform:uppercase; letter-spacing:.5px; }
+  .fg input, .fg select { width:100%; background:var(--card); border:1px solid var(--border);
+    color:var(--text); padding:11px 12px; border-radius:var(--r); font-size:15px; outline:none; font-family:inherit; }
+  .fg input:focus, .fg select:focus { border-color:var(--gold); }
+  .color-picker { display:flex; gap:8px; flex-wrap:wrap; }
+  .color-swatch { width:34px; height:34px; border-radius:50%; cursor:pointer;
+    border:3px solid transparent; transition:border-color .15s; flex-shrink:0; }
+  .color-swatch.sel { border-color:#fff; }
+  .btn-primary   { background:var(--gold); color:#000; border:none; padding:12px 20px;
+    border-radius:var(--r); font-size:15px; font-weight:600; cursor:pointer; }
+  .btn-primary:active { background:var(--gold-l); }
+  .btn-secondary { background:var(--card); color:var(--text); border:1px solid var(--border);
+    padding:12px 20px; border-radius:var(--r); font-size:15px; cursor:pointer; }
+  .btn-danger    { background:var(--red); color:#fff; border:none;
+    padding:12px 20px; border-radius:var(--r); font-size:15px; cursor:pointer; }
+  .flex1 { flex:1; }
+  .drop-zone { border:2px dashed var(--border); border-radius:var(--r); padding:28px;
+    text-align:center; cursor:pointer; transition:border-color .2s; }
+  .drop-zone.over { border-color:var(--gold); }
+  .drop-zone p { color:var(--dim); font-size:13px; margin-top:8px; }
+  .warn-box { background:rgba(231,76,60,.1); border:1px solid rgba(231,76,60,.35);
+    border-radius:var(--r); padding:10px 12px; font-size:13px; color:var(--red-l); margin-bottom:12px; }
+
+  /* util */
+  .text-gold  { color:var(--gold)  !important; } .text-dim   { color:var(--dim)   !important; }
+  .text-green { color:var(--green) !important; } .text-red   { color:var(--red-l) !important; }
+  .fw7 { font-weight:700; }
+  @media(max-width:340px) { .stat-grid,.attr-grid { grid-template-columns:repeat(2,1fr); } }
+  </style>
+</head>
+<body>
+
+<!-- ═══════ HOME / ROSTER ══════════════════════════════════ -->
+<div id="view-home" class="view active">
+  <div class="app-header"><h1>⚔ Pathfinder Campaign</h1></div>
+  <div class="scrollable">
+    <div class="roster-grid" id="roster-grid"></div>
+    <button class="btn-add-player" onclick="openAddPlayer()">＋ Aggiungi Giocatore</button>
+  </div>
+</div>
+
+<!-- ═══════ CHARACTER SHEET ════════════════════════════════ -->
+<div id="view-sheet" class="view">
+  <div class="char-header">
+    <button class="btn-icon" onclick="backHome()">←</button>
+    <img id="char-img" alt="">
+    <div class="char-info">
+      <h1 id="char-name"></h1>
+      <p  id="char-sub"></p>
+    </div>
+    <span class="player-badge" id="player-badge"></span>
+    <button class="btn-icon" onclick="openUpdateModal()" title="Aggiorna .por">↑</button>
+  </div>
+  <div class="tab-bar" id="tab-bar">
+    <button class="tab-btn active" data-tab="overview">Panoramica</button>
+    <button class="tab-btn" data-tab="attributes">Attributi</button>
+    <button class="tab-btn" data-tab="skills">Skills</button>
+    <button class="tab-btn" data-tab="combat">Combattimento</button>
+    <button class="tab-btn" data-tab="spells">Incantesimi</button>
+    <button class="tab-btn" data-tab="feats">Feats &amp; Traits</button>
+    <button class="tab-btn" data-tab="gear">Equipagg.</button>
+    <button class="tab-btn" data-tab="specials">Speciali</button>
+  </div>
+  <div id="tab-content"></div>
+</div>
+
+<input type="file" id="fi-import" accept=".por" hidden>
+<input type="file" id="fi-update" accept=".por" hidden>
+
+<script>
+'use strict';
+/* ═══════════════════════════════════════════════════════════
+   CONSTANTS
+═══════════════════════════════════════════════════════════ */
+const COLORS  = ['#e74c3c','#e67e22','#f1c40f','#2ecc71','#1abc9c','#3498db','#9b59b6','#e91e63'];
+const DB_KEY  = 'pf1_db_v2';
+const METAMAGIC = ['toppling','empowered','quickened','silent','still','extended','enlarged',
+  'widened','maximized','heightened','reached','selective','dazing','persistent',
+  'intensified','flaring','bouncing','rime','thundering','burning'];
+
+/* ═══════════════════════════════════════════════════════════
+   TOGGLE FEAT DATABASE
+   Each entry: id, featName (null = always visible), label, icon,
+   desc(C) → string, effects(C,S) → {acMod,meleeAtkMod,rangedAtkMod,meleeDmgMod,rangedDmgMod,willMod,fortMod,refMod}
+   mutuallyExclusive: [ids]
+═══════════════════════════════════════════════════════════ */
+function babPen(babStr) { return Math.floor((parseInt(babStr)||0)/4)+1; }
+function clBonus(clStr) { return Math.floor((parseInt(clStr)||1)/5)+1; }
+
+const TOGGLES_DB = [
+  {
+    id:'power_attack', featName:'Power Attack', icon:'⚔',
+    label: 'Power Attack (1 mano / naturale)',
+    desc: c => { const p=babPen(c.bab); return `-${p} att. / +${p*2} dmg  ·  bimanuale: +${p*3} dmg`; },
+    effects: c => { const p=babPen(c.bab); return {meleeAtkMod:-p, meleeDmgMod:p*2}; },
+    exclusive:['power_attack_2h','piranha_strike','total_def']
+  },
+  {
+    id:'power_attack_2h', featName:'Power Attack', icon:'⚔⚔',
+    label: 'Power Attack (bimanuale)',
+    desc: c => { const p=babPen(c.bab); return `-${p} att. / +${p*3} dmg`; },
+    effects: c => { const p=babPen(c.bab); return {meleeAtkMod:-p, meleeDmgMod:p*3}; },
+    exclusive:['power_attack','piranha_strike','total_def']
+  },
+  {
+    id:'piranha_strike', featName:'Piranha Strike', icon:'🗡',
+    label: 'Piranha Strike (armi leggere)',
+    desc: c => { const p=babPen(c.bab); return `-${p} att. / +${p*2} dmg (leggere)`; },
+    effects: c => { const p=babPen(c.bab); return {meleeAtkMod:-p, meleeDmgMod:p*2}; },
+    exclusive:['power_attack','power_attack_2h','total_def']
+  },
+  {
+    id:'deadly_aim', featName:'Deadly Aim', icon:'🏹',
+    label: 'Deadly Aim',
+    desc: c => { const p=babPen(c.bab); return `-${p} att. distanza / +${p*2} dmg`; },
+    effects: c => { const p=babPen(c.bab); return {rangedAtkMod:-p, rangedDmgMod:p*2}; },
+    exclusive:['total_def']
+  },
+  {
+    id:'combat_expertise', featName:'Combat Expertise', icon:'🤺',
+    label: 'Combat Expertise',
+    desc: c => { const max=babPen(c.bab); return `-1…-${max} att. / +uguale CA (variabile)`; },
+    effects: (c,s) => { const a=s.ceAmt||1; return {meleeAtkMod:-a, acMod:a}; },
+    variable: true,
+    exclusive:['total_def']
+  },
+  {
+    id:'arcane_strike', featName:'Arcane Strike', icon:'✨',
+    label: 'Arcane Strike (azione veloce)',
+    desc: c => { const cl=parseInt(c.classes.find(x=>x.cl)?.cl||c.totalLevel);
+      return `+${clBonus(cl)} dmg arcano (CL ${cl}), armi magiche per DR`; },
+    effects: c => { const cl=parseInt(c.classes.find(x=>x.cl)?.cl||c.totalLevel);
+      return {meleeDmgMod:clBonus(cl), rangedDmgMod:clBonus(cl)}; },
+    exclusive:[]
+  },
+  {
+    id:'fight_def', featName:null, icon:'🛡',
+    label: 'Combattimento Difensivo',
+    desc: () => '-4 att. / +2 CA schivata (opzione universale)',
+    effects: () => ({meleeAtkMod:-4, rangedAtkMod:-4, acMod:2}),
+    exclusive:['total_def']
+  },
+  {
+    id:'total_def', featName:null, icon:'🏰',
+    label: 'Difesa Totale',
+    desc: () => 'Nessun attacco / +4 CA schivata (opzione universale)',
+    effects: () => ({meleeAtkMod:-999, rangedAtkMod:-999, acMod:4}),
+    exclusive:['fight_def','combat_expertise','power_attack','power_attack_2h','piranha_strike','deadly_aim']
+  },
+  {
+    id:'rage', featName:null, icon:'😤',
+    label: 'Furia (Rage)',
+    desc: () => '+2 att/dmg melee, +2 TS Volontà, -2 CA  (classe barbaro)',
+    effects: () => ({meleeAtkMod:2, meleeDmgMod:2, willMod:2, acMod:-2}),
+    exclusive:[],
+    classReq: c => c.classes.some(x => /barbari?[ao]n?/i.test(x.name))
+  }
+];
+
+/* ═══════════════════════════════════════════════════════════
+   DATABASE (localStorage)
+═══════════════════════════════════════════════════════════ */
+let DB = {players:[],characters:[],sessions:{}};
+function dbLoad() { try { const r=localStorage.getItem(DB_KEY); if(r) DB=JSON.parse(r); } catch(e){} }
+function dbSave() { try { localStorage.setItem(DB_KEY,JSON.stringify(DB)); }
+  catch(e) { alert('Errore: localStorage pieno. Prova a rimuovere qualche personaggio.'); } }
+function uuid()           { return Date.now().toString(36)+Math.random().toString(36).slice(2); }
+function playerById(id)   { return DB.players.find(p=>p.id===id); }
+function charById(id)     { return DB.characters.find(c=>c.id===id); }
+function charOfPlayer(pid){ return DB.characters.find(c=>c.playerId===pid); }
+
+/* ═══════════════════════════════════════════════════════════
+   HELPERS
+═══════════════════════════════════════════════════════════ */
+const q   = (el,s)  => el.querySelector(s);
+const qq  = (el,s)  => [...el.querySelectorAll(s)];
+const ga  = (el,a,fb='') => el?.getAttribute(a)??fb;
+const ia  = (el,a,fb=0)  => parseInt(ga(el,a,String(fb)))||fb;
+const esc = s => String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+const h   = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const fmtN= n => (n>0?'+':'')+n;
+
+function baseSpell(name) {
+  const lo=name.toLowerCase();
+  for (const p of METAMAGIC) if(lo.startsWith(p+' ')) return name.slice(p.length+1);
+  return name;
+}
+function aonUrl(name,type) {
+  const e=encodeURIComponent(name);
+  if(type==='spell') return `https://www.aonprd.com/SpellDisplay.aspx?ItemName=${e}`;
+  if(type==='feat')  return `https://www.aonprd.com/FeatDisplay.aspx?ItemName=${e}`;
+  if(type==='trait') return `https://www.aonprd.com/Traits.aspx?ItemName=${e}`;
+  if(type==='skill') return `https://www.aonprd.com/Skills.aspx?ItemName=${e}`;
+  return `https://www.aonprd.com/Search.aspx?query=${e}`;
+}
+function aon(name,type) {
+  return `<a class="aon" href="${aonUrl(name,type)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">AoN↗</a>`;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   ACTIVE CHARACTER STATE
+═══════════════════════════════════════════════════════════ */
+let activeCharId=null, C=null, S=null;
+
+function computeMods() {
+  let acMod=0,meleeAtkMod=0,rangedAtkMod=0,meleeDmgMod=0,rangedDmgMod=0,willMod=0,fortMod=0,refMod=0;
+  for (const t of TOGGLES_DB) {
+    if (!S.activeToggles?.[t.id]) continue;
+    const eff = t.effects(C,S) || {};
+    acMod       += eff.acMod||0;
+    meleeAtkMod += eff.meleeAtkMod||0;
+    rangedAtkMod+= eff.rangedAtkMod||0;
+    meleeDmgMod += eff.meleeDmgMod||0;
+    rangedDmgMod+= eff.rangedDmgMod||0;
+    willMod     += eff.willMod||0;
+    fortMod     += eff.fortMod||0;
+    refMod      += eff.refMod||0;
+  }
+  return {acMod,meleeAtkMod,rangedAtkMod,meleeDmgMod,rangedDmgMod,willMod,fortMod,refMod};
+}
+
+function applicableToggles() {
+  return TOGGLES_DB.filter(t => {
+    if (t.classReq && !t.classReq(C)) return false;
+    if (t.featName === null) return true;
+    return C.feats.some(f => f.name.toLowerCase().includes(t.featName.toLowerCase()));
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════
+   SESSION
+═══════════════════════════════════════════════════════════ */
+function defaultSession(data) {
+  return { currentHP:data.maxHP, nonlethal:0, heroPoints:data.heroPoints,
+    reservoirUsed:{}, slotsUsed:{}, spellUsed:{}, tempBonuses:[],
+    activeToggles:{}, ceAmt:1 };
+}
+function getSession(cid,data) {
+  if (!DB.sessions[cid]) DB.sessions[cid]=defaultSession(data);
+  return DB.sessions[cid];
+}
+function saveSession() { dbSave(); }
+
+/* ═══════════════════════════════════════════════════════════
+   XML PARSING
+═══════════════════════════════════════════════════════════ */
+function parseXML(xmlStr, imgB64) {
+  const doc=new DOMParser().parseFromString(xmlStr,'text/xml');
+  if(doc.querySelector('parsererror')) throw new Error('XML non valido');
+  const char=q(doc,'character[active="yes"]')||q(doc,'character');
+  if(!char) throw new Error('Nessun personaggio trovato');
+
+  const name=ga(char,'name').trim(), raceEl=q(char,'race');
+  const race=ga(raceEl,'racetext')||ga(raceEl,'name');
+  const alignment=ga(q(char,'alignment'),'name'), player=ga(char,'playername');
+  const gender=ga(q(char,'personal'),'gender'), age=ga(q(char,'personal'),'age');
+
+  const classes=qq(char,'classes class').map(c=>({
+    name:ga(c,'name'),level:ia(c,'level'),
+    cl:ga(c,'casterlevel'),conc:ga(c,'concentrationcheck'),spDC:ga(c,'basespelldc')
+  }));
+  const classText=classes.map(c=>`${c.name} ${c.level}`).join(' / ');
+  const totalLevel=classes.reduce((s,c)=>s+c.level,0);
+
+  const hEl=q(char,'health');
+  const maxHP=ia(hEl,'hitpoints'), hitdice=ga(hEl,'hitdice');
+
+  // AC + breakdown
+  const acEl=q(char,'armorclass');
+  const acT=ga(acEl,'ac'),acTch=ga(acEl,'touch'),acFF=ga(acEl,'flatfooted');
+  const acBreak={
+    armor:ga(acEl,'fromarmor'),     shield:ga(acEl,'fromshield'),
+    dex:  ga(acEl,'fromdexterity'), wis:   ga(acEl,'fromwisdom'),
+    cha:  ga(acEl,'fromcharisma'),  size:  ga(acEl,'fromsize'),
+    nat:  ga(acEl,'fromnatural'),   defl:  ga(acEl,'fromdeflect'),
+    dodge:ga(acEl,'fromdodge'),     misc:  ga(acEl,'frommisc')
+  };
+
+  // Initiative + breakdown
+  const initEl=q(char,'initiative');
+  const init=ga(initEl,'total');
+  const initBreak={attr:ga(initEl,'attrtext'),misc:ga(initEl,'misctext'),attrName:ga(initEl,'attrname')};
+
+  const speed=ga(q(char,'movement speed'),'text')||"30'";
+  const manEl=q(char,'maneuvers');
+  const cmb=ga(manEl,'cmb'),cmd=ga(manEl,'cmd');
+  const heroPoints=ia(q(char,'heropoints'),'total');
+  const gp=ga(q(char,'money'),'gp');
+  const encEl=q(char,'encumbrance');
+  const encLvl=ga(encEl,'level'),encW=ga(encEl,'carried');
+  const langs=qq(char,'languages language').map(l=>ga(l,'name'));
+
+  const atkEl=q(char,'attack');
+  const bab=ga(atkEl,'baseattack'),mAtk=ga(atkEl,'meleeattack'),rAtk=ga(atkEl,'rangedattack');
+
+  const meleeW=qq(char,'melee weapon').map(w=>({
+    name:ga(w,'name'),attack:ga(w,'attack'),damage:ga(w,'damage'),
+    crit:ga(w,'crit'),type:ga(w,'typetext'),
+    desc:q(w,'description')?.textContent?.trim()||''
+  }));
+  const rangedW=qq(char,'ranged weapon').map(w=>({
+    name:ga(w,'name'),attack:ga(w,'attack'),damage:ga(w,'damage'),
+    crit:ga(w,'crit'),type:ga(w,'typetext'),
+    range:ga(q(w,'rangedattack'),'rangeinctext'),
+    desc:q(w,'description')?.textContent?.trim()||''
+  }));
+  const manTypes=qq(char,'maneuvers maneuvertype').map(m=>({name:ga(m,'name'),cmb:ga(m,'cmb'),cmd:ga(m,'cmd')}));
+
+  const attrs=qq(char,'attributes attribute').map(a=>({
+    name:ga(a,'name'),value:ia(q(a,'attrvalue'),'modified'),bonus:ga(q(a,'attrbonus'),'modified')
+  }));
+
+  // Saves + breakdown
+  const saves=qq(char,'saves save').filter(s=>ga(s,'abbr')!=='All').map(s=>({
+    name:ga(s,'name'),abbr:ga(s,'abbr'),total:ga(s,'save'),
+    base:ga(s,'base'),fromattr:ga(s,'fromattr'),fromresist:ga(s,'fromresist'),frommisc:ga(s,'frommisc'),
+    sit:ga(q(s,'situationalmodifiers'),'text')
+  }));
+
+  const skills=qq(char,'skills skill').map(s=>({
+    name:ga(s,'name'),value:ia(s,'value'),ranks:ia(s,'ranks'),
+    attr:ga(s,'attrname'),cs:ga(s,'classskill')==='yes',
+    attrBonus:ia(s,'attrbonus'),
+    desc:q(s,'description')?.textContent?.trim()||''
+  }));
+
+  const feats=qq(char,'feats feat').filter(f=>ga(f,'profgroup')!=='yes').map(f=>({
+    name:ga(f,'name'),cat:ga(f,'categorytext'),
+    desc:q(f,'description')?.textContent?.trim()||''
+  }));
+  const traits=qq(char,'traits trait').map(t=>({
+    name:ga(t,'name'),cat:ga(t,'categorytext'),
+    desc:q(t,'description')?.textContent?.trim()||''
+  }));
+  const gear=qq(char,'gear item').map(i=>({
+    name:ga(i,'name'),qty:ia(i,'quantity',1),
+    wt:ga(q(i,'weight'),'text'),cost:ga(q(i,'cost'),'text'),
+    desc:q(i,'description')?.textContent?.trim()||''
+  }));
+
+  const spells=qq(char,'spellsmemorized spell').map(s=>({
+    name:ga(s,'name'),base:baseSpell(ga(s,'name')),level:ia(s,'level'),cls:ga(s,'class'),
+    casttime:ga(s,'casttime'),range:ga(s,'range'),target:ga(s,'target'),area:ga(s,'area'),
+    duration:ga(s,'duration'),save:ga(s,'save'),dc:ga(s,'dc'),cl:ga(s,'casterlevel'),
+    school:ga(s,'schooltext'),sub:ga(s,'subschooltext'),desc2:ga(s,'descriptortext'),
+    comps:ga(s,'componenttext'),resist:ga(s,'resist'),
+    unlimited:ga(s,'unlimited')==='yes',
+    castsleft:s.hasAttribute('castsleft')?ia(s,'castsleft'):null,
+    desc:q(s,'description')?.textContent?.trim()||''
+  }));
+  const spellClasses=qq(char,'spellclasses spellclass').map(sc=>({
+    name:ga(sc,'name'),maxLevel:ia(sc,'maxspelllevel'),
+    levels:qq(sc,'spelllevel').map(sl=>({level:ia(sl,'level'),max:ia(sl,'maxcasts'),used:ia(sl,'used')}))
+  }));
+  const trackedRes=qq(char,'trackedresources trackedresource').map(r=>({
+    name:ga(r,'name'),short:ga(r,'name').replace(/\s*[\(\[].*[\)\]]\s*$/g,'').trim(),
+    used:ia(r,'used'),left:ia(r,'left'),max:ia(r,'max')
+  }));
+  const specials=qq(char,'otherspecials special').map(s=>({
+    name:ga(s,'name'),short:ga(s,'shortname')||ga(s,'name'),type:ga(s,'type'),
+    src:ga(s,'sourcetext'),desc:q(s,'description')?.textContent?.trim()||''
+  }));
+
+  return {
+    name,race,alignment,player,gender,age,classText,classes,totalLevel,
+    maxHP,hitdice,heroPoints,gp,encLvl,encW,langs,
+    acT,acTch,acFF,acBreak,init,initBreak,speed,cmb,cmd,
+    bab,mAtk,rAtk,meleeW,rangedW,manTypes,attrs,saves,skills,
+    feats,traits,gear,spells,spellClasses,trackedRes,specials,imgB64
+  };
+}
+
+/* ═══════════════════════════════════════════════════════════
+   FILE LOADING
+═══════════════════════════════════════════════════════════ */
+async function loadPOR(file) {
+  const buf=await file.arrayBuffer();
+  const zip=await JSZip.loadAsync(buf);
+  let xmlStr=null,imgB64=null;
+  for(const [path,entry] of Object.entries(zip.files)) {
+    if(!entry.dir&&path.includes('statblocks_xml')&&path.endsWith('.xml'))
+      xmlStr=await entry.async('string');
+    if(!entry.dir&&/^images\/.+\.(jpg|jpeg|png|webp|gif)$/i.test(path)) {
+      const arr=await entry.async('uint8array');
+      const ext=path.split('.').pop().toLowerCase();
+      const mime=ext==='png'?'image/png':ext==='gif'?'image/gif':'image/jpeg';
+      imgB64='data:'+mime+';base64,'+btoa(arr.reduce((d,b)=>d+String.fromCharCode(b),''));
+    }
+  }
+  if(!xmlStr) throw new Error('XML non trovato nel file .por');
+  return {xmlStr, data:parseXML(xmlStr,imgB64)};
+}
+
+/* ═══════════════════════════════════════════════════════════
+   VIEWS
+═══════════════════════════════════════════════════════════ */
+function showView(id) {
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===id));
+}
+function backHome() { activeCharId=null;C=null;S=null; renderRoster(); showView('view-home'); }
+
+/* ═══════════════════════════════════════════════════════════
+   ROSTER
+═══════════════════════════════════════════════════════════ */
+function renderRoster() {
+  const g=document.getElementById('roster-grid');
+  if(!DB.players.length) {
+    g.innerHTML='<div style="grid-column:1/-1;text-align:center;color:var(--dim);padding:32px 0"><div style="font-size:48px;margin-bottom:12px">🎲</div><div>Nessun giocatore. Aggiungine uno!</div></div>';
+    return;
+  }
+  g.innerHTML=DB.players.map(p=>{
+    const ch=charOfPlayer(p.id);
+    let body='';
+    if(ch) {
+      const d=ch.data, sess=DB.sessions[ch.id];
+      const cur=sess?sess.currentHP:d.maxHP;
+      const pct=Math.max(0,Math.min(100,cur/d.maxHP*100));
+      const hpCol=pct>50?'#27ae60':pct>25?'#f39c12':'#e74c3c';
+      const hpTxt=cur<=-d.maxHP?'<span style="color:#e74c3c">Morto</span>':
+        cur<=0?'<span style="color:#e74c3c">Incapacitato</span>':
+        pct<=25?'<span style="color:#e74c3c">Grav. ferito</span>':
+        pct<=50?'<span style="color:#f39c12">Ferito</span>':'Integro';
+      // Toggle indicator
+      const ts=sess?.activeToggles||{};
+      const activeT=Object.values(ts).filter(Boolean).length;
+      const toggleBadge=activeT?`<span style="font-size:11px;color:var(--gold);margin-left:6px">⚔ ${activeT} attiv${activeT===1?'o':'i'}</span>`:'';
+      body=`<div class="player-char-name">${h(d.name)}${toggleBadge}</div>
+        <div class="player-char-sub">${h(d.race)} · ${h(d.classText)}</div>
+        <div class="player-hp-bar"><div class="player-hp-fill" style="width:${pct}%;background:${hpCol}"></div></div>
+        <div class="player-hp-txt">HP ${cur}/${d.maxHP} — ${hpTxt}</div>
+        <div class="player-footer">
+          <button class="btn-open" onclick="openSheet('${p.id}')">Apri Scheda</button>
+          <button class="btn-import" onclick="openImportForPlayer('${p.id}',true)">Aggiorna .por</button>
+          <button class="btn-edit" onclick="openEditPlayer('${p.id}')">✎</button>
+        </div>`;
+    } else {
+      body=`<div class="no-char"><div style="font-size:32px">📄</div><div>Nessun personaggio</div></div>
+        <div class="player-footer">
+          <button class="btn-import flex1" onclick="openImportForPlayer('${p.id}',false)">＋ Importa .por</button>
+          <button class="btn-edit" onclick="openEditPlayer('${p.id}')">✎</button>
+        </div>`;
+    }
+    return `<div class="player-card">
+      <div class="player-card-top" style="background:${p.color}"></div>
+      <div class="player-card-body">
+        <div class="player-name" style="color:${p.color}">${h(p.name)}</div>${body}
+      </div></div>`;
+  }).join('');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   OPEN SHEET
+═══════════════════════════════════════════════════════════ */
+function openSheet(pid) {
+  const ch=charOfPlayer(pid), pl=playerById(pid);
+  if(!ch||!pl) return;
+  activeCharId=ch.id; C=ch.data; S=getSession(ch.id,C);
+  document.getElementById('char-name').textContent=C.name;
+  document.getElementById('char-sub').textContent=`${C.race} · ${C.classText}`;
+  const badge=document.getElementById('player-badge');
+  badge.textContent=pl.name; badge.style.background=pl.color;
+  document.getElementById('char-img').src=C.imgB64||
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%231c2a54'/%3E%3Ctext x='24' y='30' font-size='22' text-anchor='middle' fill='%23d4a843'%3E%E2%9A%94%3C/text%3E%3C/svg%3E";
+  showView('view-sheet'); switchTab('overview');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TABS
+═══════════════════════════════════════════════════════════ */
+function switchTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+  document.getElementById('tab-content').innerHTML=renderTab(tab);
+  document.getElementById('tab-content').scrollTop=0;
+}
+function renderTab(t) {
+  return({overview:tabOverview,attributes:tabAttributes,skills:tabSkills,
+    combat:tabCombat,spells:tabSpells,feats:tabFeats,gear:tabGear,specials:tabSpecials}[t]||tabOverview)();
+}
+
+/* ─── breakdown helpers ─────────────────── */
+function bdRows(pairs) {
+  return pairs.filter(([,v])=>v&&v!==''&&v!=='0'&&v!=='+0'&&v!=='-0')
+    .map(([k,v])=>`<div class="bd-row"><span>${k}</span><span>${v}</span></div>`).join('');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB: PANORAMICA
+═══════════════════════════════════════════════════════════ */
+function tabOverview() {
+  const m=computeMods();
+  const pct=Math.max(0,Math.min(100,S.currentHP/C.maxHP*100));
+  const hpCol=pct>50?'#27ae60':pct>25?'#f39c12':'#e74c3c';
+  const hpSt=S.currentHP<=-C.maxHP?'<span class="text-red fw7">MORTO</span>':
+    S.currentHP<=0?'<span class="text-red">Incapacitato</span>':
+    pct<=25?'<span class="text-red">Grav. ferito</span>':
+    pct<=50?'<span style="color:#f39c12">Ferito</span>':'<span class="text-green">Integro</span>';
+
+  // Active toggles banner
+  const activeT=applicableToggles().filter(t=>S.activeToggles?.[t.id]);
+  const toggleBanner=activeT.length?`<div class="notice" style="border-color:rgba(212,168,67,.5);color:var(--gold)">
+    ⚔ Effetti attivi: ${activeT.map(t=>t.label).join(' · ')}
+    <span style="float:right;cursor:pointer" onclick="switchTab('combat')">Gestisci →</span>
+  </div>`:'';
+
+  // AC with toggle
+  const finalAC=parseInt(C.acT)+(m.acMod||0);
+  const acMod=m.acMod;
+  const acBreakHTML=bdRows([
+    ['Base','10'],['Armatura',C.acBreak.armor],['Scudo',C.acBreak.shield],
+    ['Destrezza',C.acBreak.dex],['Saggezza',C.acBreak.wis],['Carisma',C.acBreak.cha],
+    ['Taglia',C.acBreak.size],['Naturale',C.acBreak.nat],['Deflez.',C.acBreak.defl],
+    ['Schivata',C.acBreak.dodge],['Misc',C.acBreak.misc]
+  ])+(acMod?`<div class="bd-toggle">+ Toggle attivi: ${fmtN(acMod)}</div>`:'');
+
+  const acTchFinal=parseInt(C.acTch)+(m.acMod||0);
+  const acFFFinal =parseInt(C.acFF);  // FF doesn't include dodge
+
+  // Saves with toggle
+  const saveMods={'Fort':m.fortMod,'Ref':m.refMod,'Will':m.willMod};
+  const savesH=C.saves.map((sv,i)=>{
+    const mod=saveMods[sv.abbr]||0;
+    const final=parseInt(sv.total)+(mod||0);
+    const cls=sv.abbr==='Fort'?'fort':sv.abbr==='Ref'?'ref':'will';
+    const br=bdRows([['Base',sv.base],['Caratteristica',sv.fromattr],['Resistenza',sv.fromresist],['Misc',sv.frommisc]])
+      +(mod?`<div class="bd-toggle">+ Toggle: ${fmtN(mod)}</div>`:'');
+    return `<div class="save-box${mod?' modified':''}" onclick="toggleEl('svb${i}','svc${i}')">
+      <div class="save-val ${cls}">${fmtN(final)}${mod?`<span class="mod-badge">${fmtN(mod)}</span>`:''}</div>
+      <div class="save-name">${sv.abbr} <span class="chev" id="svc${i}">▼</span></div>
+      <div class="stat-break" id="svb${i}">${br}</div>
+    </div>`;
+  }).join('');
+
+  // Initiative breakdown
+  const initBr=bdRows([
+    [C.initBreak.attrName||'Destrezza', C.initBreak.attr],
+    ['Misc (feat/altro)', C.initBreak.misc]
+  ]);
+
+  // Resources
+  let resH='';
+  for(const r of C.trackedRes) {
+    const used=S.reservoirUsed[r.name]||0;
+    let dots='';
+    for(let i=0;i<r.max;i++) dots+=`<div class="tracker-dot${i<used?' on':''}" onclick="toggleRes('${esc(r.name)}',${i},${r.max})"></div>`;
+    resH+=`<div class="tracker"><div class="tracker-label">${h(r.short)}</div><div class="tracker-dots">${dots}</div><div class="tracker-count">${r.max-used}/${r.max}</div></div>`;
+  }
+  let hpDots='';
+  for(let i=0;i<3;i++) hpDots+=`<div class="tracker-dot${i<S.heroPoints?' on':''}" onclick="toggleHero(${i})"></div>`;
+  const tbH=S.tempBonuses.map((b,i)=>
+    `<div class="temp-bonus"><span class="tb-name">${h(b.n)}</span><span class="tb-val">${b.v>=0?'+':''}${b.v} ${h(b.s)}</span><button class="tb-del" onclick="delBonus(${i})">✕</button></div>`
+  ).join('');
+
+  return `
+    ${toggleBanner}
+    <div class="hp-tracker">
+      <div class="hp-header"><span class="hp-label">Punti Ferita</span>${hpSt}</div>
+      <div class="hp-display">
+        <button class="hp-btn" onclick="changeHP(-1)">−</button>
+        <input class="hp-input" type="number" value="${S.currentHP}" onchange="setHP(+this.value)" onfocus="this.select()">
+        <span class="hp-max">/ ${C.maxHP}</span>
+        <button class="hp-btn" onclick="changeHP(+1)">+</button>
+      </div>
+      <div class="hp-bar"><div class="hp-bar-fill" style="width:${pct}%;background:${hpCol}"></div></div>
+      <div class="hp-actions">
+        <button class="hp-quick" onclick="changeHP(-5)">−5</button>
+        <button class="hp-quick" onclick="changeHP(-1)">−1</button>
+        <button class="hp-quick" onclick="setHP(${C.maxHP})">Riposo</button>
+        <button class="hp-quick" onclick="changeHP(+1)">+1</button>
+        <button class="hp-quick" onclick="changeHP(+5)">+5</button>
+      </div>
+    </div>
+
+    <div class="section-title">Combattimento <small class="text-dim" style="font-size:9px">· tocca per dettaglio</small></div>
+    <div class="stat-grid">
+      <div class="stat-box${acMod?' modified':''}" onclick="toggleEl('acb','acc')">
+        <div class="stat-label">CA <span class="chev" id="acc">▼</span></div>
+        <div class="stat-value">${finalAC}${acMod?`<span class="mod-badge">${fmtN(acMod)}</span>`:''}</div>
+        <div class="stat-break" id="acb">${acBreakHTML}</div>
+      </div>
+      <div class="stat-box${acMod?' modified':''}" onclick="toggleEl('actb','actc')">
+        <div class="stat-label">Contatto <span class="chev" id="actc">▼</span></div>
+        <div class="stat-value">${acTchFinal}${acMod?`<span class="mod-badge">${fmtN(acMod)}</span>`:''}</div>
+        <div class="stat-break" id="actb">${bdRows([['Contatto base',C.acTch]])+( acMod?`<div class="bd-toggle">Toggle: ${fmtN(acMod)}</div>`:'')} </div>
+      </div>
+      <div class="stat-box"><div class="stat-label">Flat-Foot</div><div class="stat-value">${C.acFF}</div></div>
+      <div class="stat-box" onclick="toggleEl('initb','initc')">
+        <div class="stat-label">Iniziativa <span class="chev" id="initc">▼</span></div>
+        <div class="stat-value">${C.init}</div>
+        <div class="stat-break" id="initb">${initBr}</div>
+      </div>
+      <div class="stat-box"><div class="stat-label">CMB</div><div class="stat-value">${C.cmb}</div></div>
+      <div class="stat-box"><div class="stat-label">CMD</div><div class="stat-value">${C.cmd}</div></div>
+    </div>
+
+    <div class="section-title">Tiri Salvezza <small class="text-dim" style="font-size:9px">· tocca per dettaglio</small></div>
+    <div class="saves-row">${savesH}</div>
+
+    <div class="stat-grid" style="grid-template-columns:1fr 1fr">
+      <div class="stat-box"><div class="stat-label">Velocità</div><div class="stat-value" style="font-size:16px">${C.speed}</div></div>
+      <div class="stat-box"><div class="stat-label">Denaro</div><div class="stat-value" style="font-size:16px">${C.gp} gp</div></div>
+    </div>
+
+    ${C.trackedRes.length?`<div class="section-title">Risorse</div><div class="card">${resH}</div>`:''}
+    <div class="section-title">Hero Points</div>
+    <div class="card"><div class="tracker">
+      <div class="tracker-label">Hero Points</div>
+      <div class="tracker-dots">${hpDots}</div>
+      <div class="tracker-count">${S.heroPoints}/3</div>
+    </div></div>
+    <div class="section-title">Bonus Temporanei</div>
+    ${tbH}
+    <button class="btn-dashed" onclick="openBonusModal()">＋ Aggiungi Bonus Temporaneo</button>
+    <div class="section-title">Informazioni</div>
+    <div class="card" style="font-size:13px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div><span class="text-dim">Razza:</span> ${h(C.race)}</div>
+      <div><span class="text-dim">Allineam.:</span> ${h(C.alignment)}</div>
+      ${C.gender?`<div><span class="text-dim">Genere:</span> ${h(C.gender)}</div>`:''}
+      ${C.age?`<div><span class="text-dim">Età:</span> ${h(C.age)}</div>`:''}
+      ${C.player?`<div><span class="text-dim">Giocatore:</span> ${h(C.player)}</div>`:''}
+      <div><span class="text-dim">Dado vita:</span> ${h(C.hitdice)}</div>
+    </div>
+    ${C.langs.length?`<div class="card" style="font-size:13px"><span class="text-dim">Lingue:</span> ${C.langs.map(h).join(', ')}</div>`:''}`;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB: ATTRIBUTI
+═══════════════════════════════════════════════════════════ */
+function tabAttributes() {
+  const A={Strength:'FOR',Dexterity:'DES',Constitution:'COS',Intelligence:'INT',Wisdom:'SAG',Charisma:'CAR'};
+  const m=computeMods();
+  // Check rage for STR/CON bonus
+  const rageOn=S.activeToggles?.rage;
+  const atH=C.attrs.map(a=>{
+    let val=parseInt(a.bonus)||0;
+    let rageNote='';
+    if(rageOn&&a.name==='Strength'){val+=2;rageNote=' +2 (Rage)';}
+    if(rageOn&&a.name==='Constitution'){val+=2;rageNote=' +2 (Rage)';}
+    const s=(val>=0?'+':'')+val;
+    return `<div class="attr-box${rageNote?' modified':''}">
+      <div class="attr-abbr">${A[a.name]||a.name.slice(0,3)}</div>
+      <div class="attr-mod">${s}</div>
+      <div class="attr-score">${a.value}${rageNote?`<span style="font-size:10px;color:var(--gold)">${rageNote}</span>`:''}</div>
+    </div>`;
+  }).join('');
+  return `
+    <div class="section-title">Caratteristiche ${rageOn?'<span class="text-gold">(Rage attiva)</span>':''}</div>
+    <div class="attr-grid">${atH}</div>
+    <div class="section-title">Base Attack Bonus</div>
+    <div class="stat-grid">
+      <div class="stat-box"><div class="stat-label">BAB</div><div class="stat-value">${C.bab}</div></div>
+      <div class="stat-box"><div class="stat-label">Mischia</div><div class="stat-value">${C.mAtk}</div></div>
+      <div class="stat-box"><div class="stat-label">Distanza</div><div class="stat-value">${C.rAtk}</div></div>
+    </div>
+    <div class="section-title">Ingombro</div>
+    <div class="card" style="font-size:14px">
+      <span class="text-dim">Peso portato:</span> <strong>${C.encW} lb</strong> &nbsp;·&nbsp;
+      <span class="text-dim">Livello:</span> <strong class="${C.encLvl==='Light Load'?'text-green':C.encLvl==='Medium Load'?'text-gold':'text-red'}">${C.encLvl}</strong>
+    </div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB: SKILLS
+═══════════════════════════════════════════════════════════ */
+function tabSkills() {
+  const sorted=[...C.skills].sort((a,b)=>b.ranks-a.ranks||a.name.localeCompare(b.name));
+  const items=sorted.map((sk,i)=>{
+    const vs=(sk.value>=0?'+':'')+sk.value, vc=sk.value>=0?'pos':'neg';
+    const badge=sk.ranks>0?`${sk.ranks} rng · ${sk.attr}${sk.cs?' · CS':''}`:sk.attr;
+    const misc=sk.value-sk.ranks-sk.attrBonus-(sk.cs&&sk.ranks>0?3:0);
+    const br=bdRows([
+      ['Gradi',sk.ranks>0?'+'+sk.ranks:''],
+      ['Caratteristica ('+sk.attr+')',fmtN(sk.attrBonus)],
+      sk.cs&&sk.ranks>0?['Skill di Classe','+3']:[],
+      misc?['Misc (feat/altro)',fmtN(misc)]:[]
+    ].filter(x=>x.length));
+    return `<div class="skill-item${sk.ranks>0?' trained':''}" onclick="toggleSk('skd${i}','skdd${i}')">
+      <div class="skill-row">
+        <span class="skill-lbl">${h(sk.name)}</span>
+        <span class="skill-badge">${badge}</span>
+        ${aon(sk.name,'skill')}
+        <span class="skill-val ${vc}">${vs}</span>
+      </div>
+      <div class="skill-desc" id="skd${i}">
+        <div style="margin-bottom:6px">${br}</div>
+        ${sk.desc?`<div id="skdd${i}" style="display:none;font-size:11px;color:var(--dim)">${h(sk.desc)}</div>
+        <button style="background:transparent;border:none;color:var(--blue-l);font-size:11px;cursor:pointer;padding:0" onclick="event.stopPropagation();toggleSkDesc('skdd${i}')">Regola completa ▼</button>`:''}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="notice">Bordo oro = addestrata · Tocca per breakdown e descrizione</div>${items}`;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB: COMBATTIMENTO  ← NUOVA con toggle feat
+═══════════════════════════════════════════════════════════ */
+function tabCombat() {
+  const m=computeMods();
+  const toggles=applicableToggles();
+
+  // Toggle cards
+  let toggleHTML=toggles.map(t=>{
+    const on=!!S.activeToggles?.[t.id];
+    const desc=t.desc(C);
+    let extra='';
+    if(t.id==='combat_expertise'&&on) {
+      const maxAmt=babPen(C.bab);
+      extra=`<div class="ce-stepper" onclick="event.stopPropagation()">
+        <button class="ce-step-btn" onclick="setCEAmt(${Math.max(1,(S.ceAmt||1)-1)})">−</button>
+        <span class="ce-val">${S.ceAmt||1}</span>
+        <button class="ce-step-btn" onclick="setCEAmt(${Math.min(maxAmt,(S.ceAmt||1)+1)})">+</button>
+      </div>`;
+    }
+    return `<div class="toggle-card${on?' active':''}">
+      <div class="toggle-icon">${t.icon}</div>
+      <div class="toggle-info">
+        <div class="toggle-label">${t.label}</div>
+        <div class="toggle-desc">${desc}</div>
+      </div>
+      ${extra}
+      <button class="toggle-btn${on?' on':''}" onclick="toggleFeat('${t.id}')">${on?'ON':'OFF'}</button>
+    </div>`;
+  }).join('');
+
+  // Attack tables with toggle effects
+  function fmtAtk(base,mod) {
+    const n=parseInt(base)||0, total=n+mod;
+    if(!mod) return `<span>${fmtN(n)}</span>`;
+    return `<span class="atk-modified">${fmtN(total)}</span><div class="atk-mod-row">${fmtN(n)} base ${fmtN(mod)} toggle</div>`;
+  }
+  function fmtDmg(base,mod) {
+    if(!mod) return base;
+    return `${base}<span class="atk-modified"> +${mod}✓</span>`;
+  }
+
+  const mRows=C.meleeW.map(w=>`<tr>
+    <td>${h(w.name)}</td>
+    <td>${fmtAtk(w.attack,m.meleeAtkMod)}</td>
+    <td>${fmtDmg(w.damage,m.meleeDmgMod)}</td>
+    <td class="text-dim">${w.crit}</td>
+    <td class="text-dim">${w.type}</td>
+  </tr>`).join('')||'<tr><td colspan="5" class="text-dim">Nessuna</td></tr>';
+
+  const rRows=C.rangedW.map(w=>`<tr>
+    <td>${h(w.name)}</td>
+    <td>${fmtAtk(w.attack,m.rangedAtkMod)}</td>
+    <td>${fmtDmg(w.damage,m.rangedDmgMod)}</td>
+    <td class="text-dim">${w.crit}</td>
+    <td class="text-dim">${w.range}</td>
+  </tr>`).join('')||'<tr><td colspan="5" class="text-dim">Nessuna</td></tr>';
+
+  const manH=C.manTypes.map(m2=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(45,74,122,.3);font-size:13px">
+    <span>${h(m2.name)}</span>
+    <span class="text-dim">CMB <span class="text-gold">${m2.cmb}</span> · CMD <span class="text-gold">${m2.cmd}</span></span>
+  </div>`).join('');
+
+  const hasAnyToggle=Object.values(S.activeToggles||{}).some(Boolean);
+
+  return `
+    <div class="section-title">Opzioni di Combattimento</div>
+    ${toggles.length ? `
+    <div class="notice">I toggle cambiano in tempo reale attacco e danno. ${hasAnyToggle?'<span class="text-gold fw7">Hai effetti attivi!</span>':''}</div>
+    <div class="toggle-grid">${toggleHTML}</div>` :
+    '<div class="notice text-dim">Nessun feat condizionale rilevato per questo personaggio.</div>'}
+
+    <div class="section-title">Armi in Mischia ${hasAnyToggle&&m.meleeAtkMod?`<span class="text-gold">(att ${fmtN(m.meleeAtkMod)} / dmg +${m.meleeDmgMod})</span>`:''}</div>
+    <div class="card" style="overflow-x:auto">
+      <table class="atk-table"><thead><tr><th>Arma</th><th>Attacco</th><th>Danno</th><th>Critico</th><th>Tipo</th></tr></thead>
+      <tbody>${mRows}</tbody></table>
+    </div>
+
+    <div class="section-title">Armi a Distanza ${hasAnyToggle&&m.rangedAtkMod?`<span class="text-gold">(att ${fmtN(m.rangedAtkMod)} / dmg +${m.rangedDmgMod})</span>`:''}</div>
+    <div class="card" style="overflow-x:auto">
+      <table class="atk-table"><thead><tr><th>Arma</th><th>Attacco</th><th>Danno</th><th>Critico</th><th>Gittata</th></tr></thead>
+      <tbody>${rRows}</tbody></table>
+    </div>
+
+    <div class="section-title">Manovre di Combattimento</div>
+    <div class="card">${manH||'<span class="text-dim">—</span>'}</div>
+
+    <div class="section-title">CA Dettaglio</div>
+    <div class="stat-grid">
+      <div class="stat-box"><div class="stat-label">Totale</div><div class="stat-value${m.acMod?' text-gold':''}">${parseInt(C.acT)+m.acMod}</div></div>
+      <div class="stat-box"><div class="stat-label">Contatto</div><div class="stat-value${m.acMod?' text-gold':''}">${parseInt(C.acTch)+m.acMod}</div></div>
+      <div class="stat-box"><div class="stat-label">Flat-Foot</div><div class="stat-value">${C.acFF}</div></div>
+    </div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB: INCANTESIMI
+═══════════════════════════════════════════════════════════ */
+function tabSpells() {
+  if(!C.spells.length) return '<div class="notice">Nessun incantesimo preparato.</div>';
+  const slotSt={};
+  for(const sc of C.spellClasses) for(const sl of sc.levels)
+    slotSt[sl.level]={max:sl.max,used:S.slotsUsed[`L${sl.level}`]??sl.used};
+  const byLvl={};
+  for(const sp of C.spells) (byLvl[sp.level]=byLvl[sp.level]||[]).push(sp);
+
+  let html='';
+  for(const sc of C.spellClasses)
+    html+=`<div class="notice"><strong>${h(sc.name)}</strong>${C.classes[0]?.conc?` · Conc. ${C.classes[0].conc}`:''}${C.classes[0]?.spDC?` · DC base ${C.classes[0].spDC}`:''}</div>`;
+
+  for(const lvl of Object.keys(byLvl).sort((a,b)=>+a-+b)) {
+    const n=+lvl,slot=slotSt[n];
+    let sH='';
+    if(slot&&slot.max>0) for(let i=0;i<slot.max;i++) sH+=`<div class="spell-slot${i<slot.used?' used':''}" onclick="toggleSlot(${n},${i},${slot.max})"></div>`;
+    else if(n===0) sH='<span style="font-size:11px;color:var(--dim)">∞</span>';
+    html+=`<div class="spell-level-bar"><div class="spell-level-title">${n===0?'Trucchetti (0)':'Livello '+n}</div><div class="spell-slots">${sH}</div></div>`;
+    byLvl[lvl].forEach((sp,i)=>{
+      const key=`${sp.name}|${sp.level}`,used=!!S.spellUsed[key];
+      const tags=[sp.school,sp.sub,sp.desc2,sp.comps].filter(Boolean);
+      const info=[
+        sp.casttime&&`<div><span class="text-dim">Azione:</span> ${h(sp.casttime)}</div>`,
+        sp.range&&`<div><span class="text-dim">Gittata:</span> ${h(sp.range)}</div>`,
+        sp.target&&`<div><span class="text-dim">Bersaglio:</span> ${h(sp.target)}</div>`,
+        sp.area&&`<div><span class="text-dim">Area:</span> ${h(sp.area)}</div>`,
+        sp.duration&&`<div><span class="text-dim">Durata:</span> ${h(sp.duration)}</div>`,
+        sp.save&&`<div><span class="text-dim">TS:</span> ${h(sp.save)}</div>`,
+        sp.resist&&`<div><span class="text-dim">RM:</span> ${h(sp.resist)}</div>`
+      ].filter(Boolean).join('');
+      const meta=sp.base!==sp.name?`<small class="text-dim">(${h(sp.base)})</small>`:'';
+      html+=`<div class="spell-card">
+        <div class="spell-head" onclick="toggleEl('spb${n}_${i}','spch${n}_${i}')">
+          <div class="spell-mark${used?' used':''}" onclick="event.stopPropagation();markSpell('${esc(key)}')" title="Segna usato">✓</div>
+          <div class="spell-ntxt">${h(sp.name)} ${meta}</div>
+          ${sp.dc?`<div class="spell-dc">DC ${sp.dc}</div>`:''}
+          ${aon(sp.base,'spell')}
+          <span class="chev" id="spch${n}_${i}">▼</span>
+        </div>
+        <div class="spell-body" id="spb${n}_${i}">
+          ${tags.length?`<div class="spell-tags">${tags.map(t=>`<span class="spell-tag">${h(t)}</span>`).join('')}</div>`:''}
+          ${info?`<div class="spell-rows">${info}</div>`:''}
+          ${sp.desc?`<div class="text-dim" style="font-size:12px;line-height:1.6">${h(sp.desc.slice(0,600))}${sp.desc.length>600?'…':''}</div>`:''}
+        </div>
+      </div>`;
+    });
+  }
+  return html;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB: FEATS & TRAITS
+═══════════════════════════════════════════════════════════ */
+function tabFeats() {
+  const togIds=applicableToggles().map(t=>t.featName?.toLowerCase()).filter(Boolean);
+  const card=(item,pfx,type)=>{
+    const isToggleable=togIds.some(n=>item.name.toLowerCase().includes(n));
+    return `<div class="exp-card${isToggleable?' modified':''}">
+      <div class="exp-head" onclick="toggleEl('${pfx}b','${pfx}c')">
+        <div class="exp-title">${h(item.name)} ${isToggleable?'<span style="font-size:10px;color:var(--gold)">⚔ toggle</span>':''}</div>
+        ${item.cat?`<span class="exp-badge">${h(item.cat)}</span>`:''}
+        ${aon(item.name,type)}
+        <span class="chev" id="${pfx}c">▼</span>
+      </div>
+      <div class="exp-body" id="${pfx}b">${item.desc||'<em>Nessuna descrizione disponibile.</em>'}</div>
+    </div>`;
+  };
+  return `
+    <div class="section-title">Talenti (Feats)</div>
+    <div class="notice">I feat con badge ⚔ sono attivabili come toggle nella tab Combattimento.</div>
+    ${C.feats.map((f,i)=>card(f,`ft${i}`,'feat')).join('')}
+    ${C.traits.length?`<div class="section-title" style="margin-top:20px">Tratti (Traits)</div>${C.traits.map((t,i)=>card(t,`tr${i}`,'trait')).join('')}`:''}`;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB: EQUIPAGGIAMENTO
+═══════════════════════════════════════════════════════════ */
+function tabGear() {
+  const items=C.gear.map((g,i)=>{
+    const meta=[g.qty>1?`×${g.qty}`:'',g.wt,g.cost].filter(Boolean).join(' · ');
+    return `<div class="exp-card">
+      <div class="exp-head" onclick="toggleEl('gb${i}','gc${i}')">
+        <div class="exp-title">${h(g.name)}</div>
+        ${meta?`<span class="exp-badge">${meta}</span>`:''}
+        ${aon(g.name,'search')}
+        <span class="chev" id="gc${i}">▼</span>
+      </div>
+      <div class="exp-body" id="gb${i}">${g.desc||'<em>Nessuna descrizione disponibile.</em>'}</div>
+    </div>`;
+  }).join('');
+  const ec=C.encLvl==='Light Load'?'text-green':C.encLvl==='Medium Load'?'text-gold':'text-red';
+  return `
+    <div class="stat-grid" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:12px">
+      <div class="stat-box"><div class="stat-label">Peso</div><div class="stat-value" style="font-size:16px">${C.encW} lb</div></div>
+      <div class="stat-box"><div class="stat-label">Ingombro</div><div class="stat-value ${ec}" style="font-size:12px;padding-top:4px">${C.encLvl}</div></div>
+      <div class="stat-box"><div class="stat-label">Denaro</div><div class="stat-value" style="font-size:16px">${C.gp} gp</div></div>
+    </div>
+    ${items||'<div class="notice">Nessun equipaggiamento.</div>'}`;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB: SPECIALI
+═══════════════════════════════════════════════════════════ */
+function tabSpecials() {
+  if(!C.specials.length) return '<div class="notice">Nessuna abilità speciale.</div>';
+  return C.specials.map((sp,i)=>{
+    const tl=sp.type.replace('Supernatural Ability','Su').replace('Extraordinary Ability','Ex').replace('Spell-Like Ability','Sp');
+    return `<div class="exp-card">
+      <div class="exp-head" onclick="toggleEl('sc${i}b','sc${i}c')">
+        <div class="exp-title">${h(sp.name)}</div>
+        ${tl?`<span class="exp-badge">${tl}</span>`:''}
+        ${aon(sp.short,'search')}
+        <span class="chev" id="sc${i}c">▼</span>
+      </div>
+      <div class="exp-body" id="sc${i}b">${sp.desc||'<em>Nessuna descrizione disponibile.</em>'}</div>
+    </div>`;
+  }).join('');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   INTERACTION
+═══════════════════════════════════════════════════════════ */
+function changeHP(d) { setHP(S.currentHP+d); }
+function setHP(v) { S.currentHP=Math.max(-C.maxHP,+v||0); saveSession(); switchTab('overview'); }
+function toggleSlot(lvl,idx,max) {
+  const k=`L${lvl}`,cur=S.slotsUsed[k]??0;
+  S.slotsUsed[k]=idx<cur?idx:Math.min(max,idx+1); saveSession(); switchTab('spells');
+}
+function markSpell(key) { S.spellUsed[key]=!S.spellUsed[key]; saveSession(); switchTab('spells'); }
+function toggleRes(name,idx,max) {
+  const cur=S.reservoirUsed[name]||0;
+  S.reservoirUsed[name]=idx<cur?idx:Math.min(max,idx+1); saveSession(); switchTab('overview');
+}
+function toggleHero(idx) {
+  S.heroPoints=idx<S.heroPoints?idx:Math.min(3,idx+1); saveSession(); switchTab('overview');
+}
+function toggleSk(descId) {
+  document.getElementById(descId)?.classList.toggle('open');
+}
+function toggleSkDesc(id) {
+  const el=document.getElementById(id);
+  if(el) el.style.display=el.style.display==='none'?'block':'none';
+}
+function toggleEl(bid,cid) {
+  document.getElementById(bid)?.classList.toggle('open');
+  document.getElementById(cid)?.classList.toggle('open');
+}
+function delBonus(i) { S.tempBonuses.splice(i,1); saveSession(); switchTab('overview'); }
+
+/* ─── TOGGLE FEAT ─── */
+function toggleFeat(id) {
+  if(!S.activeToggles) S.activeToggles={};
+  const newState=!S.activeToggles[id];
+  S.activeToggles[id]=newState;
+  // mutual exclusion
+  if(newState) {
+    const tDef=TOGGLES_DB.find(t=>t.id===id);
+    for(const ex of (tDef?.exclusive||[])) S.activeToggles[ex]=false;
+  }
+  saveSession(); switchTab('combat');
+}
+function setCEAmt(v) {
+  S.ceAmt=Math.max(1,Math.min(babPen(C.bab),v));
+  saveSession(); switchTab('combat');
+}
+
+/* ─── BONUS TEMP MODAL ─── */
+function openBonusModal() {
+  const opts=[...C.attrs.map(a=>a.name),'CA','Attacco','Danno','TS Fortezza','TS Riflessi','TS Volontà','Tutti i TS']
+    .map(n=>`<option>${n}</option>`).join('');
+  modal(`<h3>Aggiungi Bonus Temporaneo</h3>
+    <div class="fg"><label>Nome</label><input id="bn" type="text" placeholder="es. Benedizione, Haste…"></div>
+    <div class="fg"><label>Valore</label><input id="bv" type="number" value="2"></div>
+    <div class="fg"><label>Statistica</label><select id="bs">${opts}</select></div>
+    <div class="modal-actions">
+      <button class="btn-secondary flex1" onclick="closeModal()">Annulla</button>
+      <button class="btn-primary flex1" onclick="saveBonus()">Aggiungi</button>
+    </div>`);
+  document.getElementById('bn').focus();
+}
+function saveBonus() {
+  S.tempBonuses.push({n:document.getElementById('bn').value.trim()||'Bonus',
+    v:parseInt(document.getElementById('bv').value)||0,s:document.getElementById('bs').value});
+  saveSession(); closeModal(); switchTab('overview');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   PLAYER MODALS
+═══════════════════════════════════════════════════════════ */
+let _tmpColor='',_tmpPid='';
+function openAddPlayer() { _tmpColor=COLORS[DB.players.length%COLORS.length]; _tmpPid=''; showPlayerModal('Nuovo Giocatore',''); }
+function openEditPlayer(pid) { const p=playerById(pid); if(!p)return; _tmpColor=p.color; _tmpPid=pid; showPlayerModal('Modifica Giocatore',p.name); }
+function showPlayerModal(title,name) {
+  const sw=COLORS.map(c=>`<div class="color-swatch${c===_tmpColor?' sel':''}" style="background:${c}" onclick="pickColor('${c}')"></div>`).join('');
+  const del=_tmpPid?`<button class="btn-danger" onclick="deletePlayer('${_tmpPid}')">Elimina</button>`:'';
+  modal(`<h3>${title}</h3>
+    <div class="fg"><label>Nome</label><input id="pn" type="text" value="${h(name)}" placeholder="es. Giovanni"></div>
+    <div class="fg"><label>Colore</label><div class="color-picker" id="cp">${sw}</div></div>
+    <div class="modal-actions" style="flex-wrap:wrap;gap:8px">
+      ${del}<button class="btn-secondary flex1" onclick="closeModal()">Annulla</button>
+      <button class="btn-primary flex1" onclick="savePlayer()">Salva</button>
+    </div>`);
+  document.getElementById('pn').focus();
+}
+function pickColor(c) { _tmpColor=c; document.querySelectorAll('.color-swatch').forEach(s=>s.classList.toggle('sel',s.style.background===c||s.style.backgroundColor===c)); }
+function savePlayer() {
+  const name=document.getElementById('pn').value.trim(); if(!name){document.getElementById('pn').focus();return;}
+  if(_tmpPid){const p=playerById(_tmpPid);if(p){p.name=name;p.color=_tmpColor;}}
+  else DB.players.push({id:uuid(),name,color:_tmpColor});
+  dbSave(); closeModal(); renderRoster();
+}
+function deletePlayer(pid) {
+  if(!confirm('Eliminare il giocatore e il suo personaggio?'))return;
+  const ch=charOfPlayer(pid);
+  if(ch){delete DB.sessions[ch.id];DB.characters=DB.characters.filter(c=>c.id!==ch.id);}
+  DB.players=DB.players.filter(p=>p.id!==pid); dbSave(); closeModal(); renderRoster();
+}
+
+/* ═══════════════════════════════════════════════════════════
+   IMPORT / UPDATE MODALS
+═══════════════════════════════════════════════════════════ */
+let _importPid='',_isUpdate=false;
+function openImportForPlayer(pid,isUpdate) {
+  _importPid=pid;_isUpdate=isUpdate;
+  const p=playerById(pid);
+  modal(`<h3>${isUpdate?'Aggiorna':'Importa'} Personaggio — ${h(p.name)}</h3>
+    ${isUpdate?'<div class="warn-box">I dati statici (talenti, incantesimi, oggetti, stat) vengono aggiornati. HP correnti e risorse vengono mantenuti.</div>':''}
+    <div class="drop-zone" id="imp-dz" onclick="document.getElementById('fi-import').click()">
+      <div style="font-size:36px">📜</div><p>Clicca o trascina il file .por qui</p>
+    </div>
+    <div id="imp-st" style="text-align:center;font-size:13px;color:var(--dim);margin-top:10px"></div>
+    <div class="modal-actions" style="margin-top:16px">
+      <button class="btn-secondary flex1" onclick="closeModal()">Annulla</button>
+    </div>`);
+  setupDZ('imp-dz','fi-import',handleImport);
+}
+async function handleImport(file) {
+  const st=document.getElementById('imp-st');
+  if(st)st.textContent='Caricamento…';
+  try {
+    const {xmlStr,data}=await loadPOR(file);
+    const pid=_importPid, old=charOfPlayer(pid);
+    let inheritSession=null;
+    if(old) {
+      if(_isUpdate&&DB.sessions[old.id]) {
+        inheritSession={...DB.sessions[old.id]};
+        inheritSession.currentHP=Math.min(inheritSession.currentHP,data.maxHP);
+      }
+      delete DB.sessions[old.id]; DB.characters=DB.characters.filter(c=>c.id!==old.id);
+    }
+    const id=uuid();
+    DB.characters.push({id,playerId:pid,name:data.name,xmlStr,data,importedAt:Date.now()});
+    if(inheritSession) DB.sessions[id]=inheritSession;
+    dbSave(); closeModal(); renderRoster();
+  } catch(e) { if(st)st.textContent='⚠ '+e.message; }
+}
+function openUpdateModal() {
+  if(!activeCharId)return;
+  modal(`<h3>Aggiorna Personaggio</h3>
+    <div class="warn-box">Talenti, incantesimi, oggetti e statistiche verranno aggiornati dal nuovo .por. HP correnti, toggle e risorse vengono mantenuti.</div>
+    <div class="drop-zone" id="upd-dz">
+      <div style="font-size:36px">📂</div><p>Clicca o trascina il nuovo .por</p>
+    </div>
+    <div id="upd-st" style="text-align:center;font-size:13px;color:var(--dim);margin-top:10px"></div>
+    <div class="modal-actions" style="margin-top:16px">
+      <button class="btn-secondary flex1" onclick="closeModal()">Annulla</button>
+    </div>`);
+  setupDZ('upd-dz','fi-update',async file=>{
+    const st=document.getElementById('upd-st');
+    if(st)st.textContent='Caricamento…';
+    try {
+      const {xmlStr,data}=await loadPOR(file);
+      const ch=charById(activeCharId); if(!ch)return;
+      const oldMax=ch.data.maxHP;
+      ch.data=data; ch.xmlStr=xmlStr; ch.importedAt=Date.now(); ch.name=data.name;
+      C=data;
+      if(DB.sessions[activeCharId]) DB.sessions[activeCharId].currentHP=Math.min(DB.sessions[activeCharId].currentHP,data.maxHP);
+      dbSave(); closeModal();
+      document.getElementById('char-name').textContent=C.name;
+      document.getElementById('char-sub').textContent=`${C.race} · ${C.classText}`;
+      switchTab('overview');
+    } catch(e) { if(st)st.textContent='⚠ '+e.message; }
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════
+   MODAL UTILS
+═══════════════════════════════════════════════════════════ */
+function modal(html) {
+  closeModal();
+  const ov=document.createElement('div'); ov.className='overlay'; ov.id='modal-overlay';
+  const m=document.createElement('div'); m.className='modal'; m.innerHTML=html;
+  ov.appendChild(m); document.body.appendChild(ov);
+  ov.addEventListener('click',e=>{if(e.target===ov)closeModal();});
+}
+function closeModal() { document.getElementById('modal-overlay')?.remove(); }
+function setupDZ(dzId,fiId,handler) {
+  const dz=document.getElementById(dzId),fi=document.getElementById(fiId);
+  if(!dz||!fi)return;
+  dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('over');});
+  dz.addEventListener('dragleave',()=>dz.classList.remove('over'));
+  dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('over');if(e.dataTransfer.files[0])handler(e.dataTransfer.files[0]);});
+  const nfi=fi.cloneNode(true); fi.parentNode.replaceChild(nfi,fi);
+  nfi.addEventListener('change',e=>{if(e.target.files[0])handler(e.target.files[0]);});
+  dz.onclick=()=>nfi.click();
+}
+
+/* ═══════════════════════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════════════════════ */
+document.addEventListener('DOMContentLoaded',()=>{
+  dbLoad();
+  document.getElementById('tab-bar').addEventListener('click',e=>{
+    const b=e.target.closest('.tab-btn'); if(b) switchTab(b.dataset.tab);
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+  renderRoster();
+});
+</script>
+</body>
+</html>
